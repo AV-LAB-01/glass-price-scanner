@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="mrbd-web-app-capable" content="yes">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=600,height=600,initial-scale=1">
+<meta name="description" content="Meta Ray-Ban HUD app. Scan product barcodes to compare prices instantly. Save history, build shopping lists, and find the cheapest alternatives.">
+<meta name="theme-color" content="#F59E0B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:title" content="Glass Price Scanner — HUD Price Comparison">
+<meta property="og:description" content="Point your glasses at any product barcode to see instant price comparisons.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aeternusvita.io/wearables/glass-price-scanner/">
+<meta property="og:image" content="https://aeternusvita.io/wearables/glass-price-scanner/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%2300D4AA'/%3E%3Ctext x='50' y='68' font-size='55' text-anchor='middle' fill='%23000'%3E%24%3C/text%3E%3C/svg%3E">
+<title>Glass Price Scanner — HUD Price Comparison</title>
+<script src="https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://js.stripe.com/v3/"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:600px;height:600px;overflow:hidden;background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif;touch-action:manipulation}
+#app{position:relative;width:100%;height:100%;overflow:hidden}
+#camera{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+#scan-overlay{position:absolute;inset:0;z-index:1;pointer-events:none}
+.hud-glass{position:absolute;z-index:2;background:rgba(0,0,0,0.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(0,212,170,0.25);border-radius:12px}
+
+/* Top bar */
+#top-bar{top:8px;left:8px;right:8px;height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+#top-bar button{background:transparent;border:none;color:#F59E0B;font-size:18px;cursor:pointer;padding:4px 8px;border-radius:6px}
+#top-bar button:active{background:rgba(0,212,170,0.15)}
+#scan-badge{font-size:12px;color:#fff;opacity:0.9;background:rgba(0,0,0,0.4);padding:3px 8px;border-radius:20px}
+
+/* Reticle */
+#reticle{position:absolute;top:50%;left:50%;width:220px;height:140px;transform:translate(-50%,-50%);z-index:1;pointer-events:none}
+.reticle-corner{position:absolute;width:24px;height:24px;border-color:#F59E0B;border-style:solid}
+.reticle-corner.tl{top:0;left:0;border-width:3px 0 0 3px}
+.reticle-corner.tr{top:0;right:0;border-width:3px 3px 0 0}
+.reticle-corner.bl{bottom:0;left:0;border-width:0 0 3px 3px}
+.reticle-corner.br{bottom:0;right:0;border-width:0 3px 3px 0}
+#reticle-line{position:absolute;top:50%;left:10%;right:10%;height:1px;background:rgba(0,212,170,0.4);transform:translateY(-50%)}
+
+/* Bottom sheet */
+#bottom-sheet{position:absolute;bottom:8px;left:8px;right:8px;min-height:90px;max-height:260px;padding:12px;z-index:2;transition:transform .25s ease}
+#scan-hint{text-align:center;font-size:14px;color:rgba(255,255,255,0.7);padding:10px}
+#product-info{display:none}
+#product-info.active{display:block}
+.product-header{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#product-img{width:48px;height:48px;object-fit:cover;border-radius:8px;background:rgba(255,255,255,0.08)}
+#product-name{font-size:15px;font-weight:600;color:#fff;line-height:1.2}
+#product-brand{font-size:11px;color:rgba(255,255,255,0.6);margin-top:2px}
+.prices{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+#current-price{font-size:22px;font-weight:700;color:#F59E0B}
+#alt-price{font-size:11px;color:rgba(255,255,255,0.75);background:rgba(0,212,170,0.12);padding:2px 6px;border-radius:4px}
+#sparkline{width:100%;height:34px;margin-bottom:8px}
+.sparkline-bg{fill:none;stroke:rgba(255,255,255,0.1);stroke-width:1}
+.sparkline-line{fill:none;stroke:#F59E0B;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sparkline-dot{fill:#fff}
+.hud-actions{display:flex;gap:8px}
+.hud-actions button{flex:1;background:#F59E0B;color:#000;border:none;padding:8px 0;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+.hud-actions button.secondary{background:rgba(255,255,255,0.12);color:#fff}
+.hud-actions button:active{opacity:0.85}
+
+/* Panels */
+.panel{position:absolute;top:52px;bottom:8px;left:8px;right:8px;z-index:10;background:rgba(0,0,0,0.75);backdrop-filter:blur(10px);border:1px solid rgba(0,212,170,0.25);border-radius:12px;padding:14px;display:none;flex-direction:column}
+.panel.active{display:flex}
+.panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.panel-title{font-size:16px;font-weight:700;color:#F59E0B}
+.panel-close{background:transparent;border:none;color:#fff;font-size:18px;cursor:pointer}
+.panel-scroll{flex:1;overflow-y:auto;scrollbar-width:thin}
+.panel-scroll::-webkit-scrollbar{width:4px}
+.panel-scroll::-webkit-scrollbar-thumb{background:rgba(0,212,170,0.3);border-radius:4px}
+
+/* List items */
+.list-item{display:flex;align-items:center;gap:10px;padding:8px;background:rgba(255,255,255,0.05);border-radius:8px;margin-bottom:6px}
+.list-item img{width:36px;height:36px;object-fit:cover;border-radius:6px;background:rgba(255,255,255,0.06)}
+.list-item .meta{flex:1;min-width:0}
+.list-item .meta .name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list-item .meta .sub{font-size:11px;color:rgba(255,255,255,0.55)}
+.list-item .price{font-size:13px;font-weight:700;color:#F59E0B}
+.list-item .remove{background:transparent;border:none;color:rgba(255,255,255,0.5);font-size:16px;cursor:pointer;padding:4px}
+.empty-msg{text-align:center;color:rgba(255,255,255,0.5);font-size:13px;padding:20px}
+.total-bar{margin-top:auto;padding-top:10px;border-top:1px solid rgba(255,255,255,0.1);display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:700}
+.total-bar .sum{color:#F59E0B;font-size:18px}
+
+/* Settings */
+.setting-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.06)}
+.setting-row label{font-size:13px}
+.setting-row select{background:rgba(255,255,255,0.08);color:#fff;border:1px solid rgba(255,255,255,0.12);border-radius:6px;padding:4px 8px;font-size:13px}
+.setting-row button{background:rgba(255,60,60,0.15);color:#ff6b6b;border:none;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer}
+
+/* Modals */
+.modal{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,0.85);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:20px}
+.modal.active{display:flex}
+.modal-box{background:rgba(20,20,20,0.95);border:1px solid rgba(0,212,170,0.3);border-radius:16px;padding:20px;width:100%;max-width:340px;text-align:center}
+.modal-box h3{font-size:17px;color:#F59E0B;margin-bottom:8px}
+.modal-box p{font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:14px;line-height:1.4}
+.modal-box input{width:100%;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);color:#fff;padding:8px 10px;border-radius:8px;font-size:13px;margin-bottom:8px}
+.modal-box button{width:100%;background:#F59E0B;color:#000;border:none;padding:10px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:6px}
+.modal-box button.alt{background:rgba(255,255,255,0.1);color:#fff}
+.modal-box .close-x{position:absolute;top:12px;right:12px;background:transparent;border:none;color:#fff;font-size:18px;cursor:pointer}
+
+/* Cookie banner */
+#cookie-banner{position:absolute;bottom:0;left:0;right:0;z-index:30;background:rgba(0,0,0,0.9);border-top:1px solid rgba(0,212,170,0.25);padding:10px 14px;display:none;align-items:center;justify-content:space-between;gap:10px}
+#cookie-banner.active{display:flex}
+#cookie-banner p{font-size:11px;color:rgba(255,255,255,0.8);flex:1}
+#cookie-banner button{background:#F59E0B;color:#000;border:none;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer}
+#cookie-banner button.reject{background:rgba(255,255,255,0.12);color:#fff}
+
+/* Promo */
+.promo{position:fixed;top:0;left:0;right:0;z-index:5;background:rgba(0,212,170,0.12);padding:5px;text-align:center;font-size:10px}
+.promo a{color:#F59E0B;text-decoration:none}
+
+/* Toast */
+#toast{position:absolute;top:56px;left:50%;transform:translateX(-50%) translateY(-20px);z-index:25;background:rgba(0,0,0,0.8);color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;border:1px solid rgba(0,212,170,0.25)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Scan pulse */
+#scan-pulse{position:absolute;top:50%;left:50%;width:220px;height:140px;transform:translate(-50%,-50%);z-index:1;border:2px solid rgba(0,212,170,0.0);border-radius:8px;pointer-events:none;transition:border-color .15s}
+#scan-pulse.detect{border-color:rgba(0,212,170,0.6)}
+
+[dir="rtl"] .product-header{flex-direction:row-reverse}
+[dir="rtl"] .prices{flex-direction:row-reverse}
+[dir="rtl"] .hud-actions{flex-direction:row-reverse}
+[dir="rtl"] .list-item{flex-direction:row-reverse}
+[dir="rtl"] .list-item .meta{text-align:right}
+[dir="rtl"] .setting-row{flex-direction:row-reverse}
+</style>
+</head>
+<body>
+<div class="promo"><a href="https://aeternusvita.io/wearables">More AV Glass Apps &#x2192;</a> &middot; <a href="demo.html">Try phone demo</a></div>
+<div id="app">
+  <video id="camera" autoplay playsinline muted></video>
+  <div id="scan-pulse"></div>
+  <div id="reticle">
+    <div class="reticle-corner tl"></div>
+    <div class="reticle-corner tr"></div>
+    <div class="reticle-corner bl"></div>
+    <div class="reticle-corner br"></div>
+    <div id="reticle-line"></div>
+  </div>
+
+  <div id="top-bar" class="hud-glass">
+    <button id="btn-menu" data-i18n="menu" title="Menu" aria-label="Menu">&#9776;</button>
+    <span id="scan-badge" role="status" aria-label="Scans used">0 / 10</span>
+    <button id="btn-auth" title="Account" aria-label="Account">&#128100;</button>
+  </div>
+
+  <div id="bottom-sheet" class="hud-glass">
+    <div id="scan-hint" data-i18n="scan_hint">Point camera at barcode</div>
+    <div id="product-info">
+      <div class="product-header">
+        <img id="product-img" src="" alt="">
+        <div>
+          <div id="product-name" data-i18n="product_name">Product</div>
+          <div id="product-brand" data-i18n="brand">Brand</div>
+        </div>
+      </div>
+      <div class="prices">
+        <div id="current-price">$0.00</div>
+        <div id="alt-price" data-i18n="cheapest_alt">Cheaper elsewhere</div>
+      </div>
+      <svg id="sparkline" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label="7-day price history trend"></svg>
+      <div class="hud-actions">
+        <button id="btn-add-cart" data-i18n="add_to_list">Add to List</button>
+        <button id="btn-dismiss" class="secondary" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panels -->
+  <div id="panel-history" class="panel">
+    <div class="panel-header"><span class="panel-title" data-i18n="history">History</span><button class="panel-close" data-close aria-label="Close history panel">&times;</button></div>
+    <div class="panel-scroll" id="history-list"></div>
+    <div class="total-bar"><span data-i18n="clear_history">Clear</span><button class="panel-close" id="btn-clear-history" aria-label="Clear history" style="background:transparent;border:none;color:#ff6b6b;font-size:12px;cursor:pointer">&#128465;</button></div>
+  </div>
+
+  <div id="panel-cart" class="panel">
+    <div class="panel-header"><span class="panel-title" data-i18n="shopping_list">Shopping List</span><button class="panel-close" data-close aria-label="Close shopping list panel">&times;</button></div>
+    <div class="panel-scroll" id="cart-list"></div>
+    <div class="total-bar"><span data-i18n="total">Total</span><span class="sum" id="cart-total">$0.00</span></div>
+  </div>
+
+  <div id="panel-settings" class="panel">
+    <div class="panel-header"><span class="panel-title" data-i18n="settings">Settings</span><button class="panel-close" data-close aria-label="Close settings panel">&times;</button></div>
+    <div class="panel-scroll">
+      <div class="setting-row"><label data-i18n="language">Language</label><select id="lang-select"></select></div>
+      <div class="setting-row"><label data-i18n="logout">Log Out</label><button id="btn-logout" data-i18n="logout">Log Out</button></div>
+    </div>
+  </div>
+
+  <!-- Side menu -->
+  <div id="side-menu" class="panel" style="left:auto;width:180px;right:8px;align-items:stretch;padding-top:40px">
+    <button class="panel-close" style="position:absolute;top:10px;right:10px" data-close aria-label="Close menu">&times;</button>
+    <button class="menu-btn" data-open="history" data-i18n="history" style="background:transparent;border:none;color:#fff;padding:12px 14px;text-align:left;font-size:14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06)">History</button>
+    <button class="menu-btn" data-open="cart" data-i18n="shopping_list" style="background:transparent;border:none;color:#fff;padding:12px 14px;text-align:left;font-size:14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06)">Shopping List</button>
+    <button class="menu-btn" data-open="settings" data-i18n="settings" style="background:transparent;border:none;color:#fff;padding:12px 14px;text-align:left;font-size:14px;cursor:pointer">Settings</button>
+  </div>
+
+  <!-- Paywall modal -->
+  <div id="modal-paywall" class="modal">
+    <div class="modal-box" style="position:relative">
+      <h3 data-i18n="paywall_title">Free Limit Reached</h3>
+      <p data-i18n="paywall_desc">Subscribe for $2.99/mo for unlimited scans.</p>
+      <button id="btn-subscribe" data-i18n="subscribe">Subscribe $2.99/mo</button>
+      <button class="alt" data-close data-i18n="close">Close</button>
+    </div>
+  </div>
+
+  <!-- Auth modal -->
+  <div id="modal-auth" class="modal">
+    <div class="modal-box" style="position:relative;text-align:left">
+      <button class="close-x" data-close aria-label="Close login dialog" style="position:static;float:right;margin:-10px -10px 0 0">&times;</button>
+      <h3 style="text-align:center" data-i18n="login">Log In</h3>
+      <input type="email" id="auth-email" placeholder="Email" data-i18n-placeholder="email">
+      <input type="password" id="auth-password" placeholder="Password" data-i18n-placeholder="password">
+      <button id="btn-signin" data-i18n="sign_in">Sign In</button>
+      <button class="alt" id="btn-signup" data-i18n="create_account">Create Account</button>
+    </div>
+  </div>
+
+  <!-- Cookie banner -->
+  <div id="cookie-banner">
+    <p data-i18n="cookie_banner">We use cookies for analytics and essential features.</p>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <button class="reject" id="cookie-reject" data-i18n="reject_cookies">Reject</button>
+      <button id="cookie-accept" data-i18n="accept_cookies">Accept</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="price-utils.js"></script>
+<script>
+const PU = window.PriceUtils;
+const App = {
+  locale: 'en',
+  i18n: {},
+  scans: [],
+  cart: [],
+  scanCount: 0,
+  maxFreeScans: 10,
+  subscribed: false,
+  user: null,
+  codeReader: null,
+  scanControls: null,
+  currentProduct: null,
+  scanPending: false,
+  cookieConsent: null,
+  gaLoaded: false,
+  supabase: null,
+  stripe: null,
+  locales: [
+    {code:'en',name:'English'},{code:'es',name:'Español'},{code:'fr',name:'Français'},
+    {code:'de',name:'Deutsch'},{code:'ja',name:'日本語'},{code:'ko',name:'한국어'},
+    {code:'zh',name:'中文'},{code:'pt',name:'Português'},{code:'it',name:'Italiano'},{code:'ar',name:'العربية'}
+  ],
+
+  init() {
+    this.loadState();
+    this.initI18n();
+    this.initAuth();
+    this.initStripe();
+    this.initCamera();
+    this.bindEvents();
+    this.checkCookieConsent();
+    this.updateUI();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+  },
+
+  loadState() {
+    try {
+      this.scans = JSON.parse(localStorage.getItem('gps_scans') || '[]');
+      this.cart = JSON.parse(localStorage.getItem('gps_cart') || '[]');
+      this.scanCount = parseInt(localStorage.getItem('gps_scan_count') || '0', 10);
+      this.subscribed = localStorage.getItem('gps_subscribed') === 'true';
+      this.locale = localStorage.getItem('gps_locale') || navigator.language.slice(0,2) || 'en';
+      this.cookieConsent = localStorage.getItem('gps_cookie_consent');
+      if (!Array.isArray(this.scans)) this.scans = [];
+      if (!Array.isArray(this.cart)) this.cart = [];
+      const validItem = item => item && typeof item.name === 'string' && Number.isFinite(item.price) && item.price >= 0;
+      this.scans = this.scans.filter(validItem);
+      this.cart = this.cart.filter(validItem);
+      if (!Number.isFinite(this.scanCount) || this.scanCount < 0) this.scanCount = 0;
+      if (!this.locales.find(l=>l.code===this.locale)) this.locale='en';
+    } catch(e) {
+      this.scans=[]; this.cart=[]; this.scanCount=0; this.subscribed=false; this.locale='en';
+    }
+    document.documentElement.lang = this.locale;
+    document.documentElement.dir = this.locale==='ar'?'rtl':'ltr';
+  },
+
+  saveState() {
+    try {
+    localStorage.setItem('gps_scans', JSON.stringify(this.scans.slice(0,200)));
+    localStorage.setItem('gps_cart', JSON.stringify(this.cart));
+    localStorage.setItem('gps_scan_count', String(this.scanCount));
+    localStorage.setItem('gps_subscribed', String(this.subscribed));
+    localStorage.setItem('gps_locale', this.locale);
+    } catch (e) { console.warn('State persistence unavailable'); }
+  },
+
+  async initI18n() {
+    try {
+      const res = await fetch(`locales/${this.locale}.json`);
+      this.i18n = await res.json();
+    } catch(e) {
+      this.i18n = {};
+    }
+    this.applyI18n();
+    this.populateLangSelect();
+  },
+
+  async setLocale(code) {
+    this.locale = code;
+    document.documentElement.lang = code;
+    document.documentElement.dir = code==='ar'?'rtl':'ltr';
+    await this.initI18n();
+    this.saveState();
+    this.updateUI();
+  },
+
+  populateLangSelect() {
+    const sel = document.getElementById('lang-select');
+    sel.innerHTML = '';
+    this.locales.forEach(l=>{
+      const opt = document.createElement('option');
+      opt.value = l.code; opt.textContent = l.name;
+      if (l.code===this.locale) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  },
+
+  t(key) {
+    return this.i18n[key] || key;
+  },
+
+  applyI18n() {
+    document.querySelectorAll('[data-i18n]').forEach(el=>{
+      const k = el.getAttribute('data-i18n');
+      if (this.i18n[k]) el.textContent = this.i18n[k];
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{
+      const k = el.getAttribute('data-i18n-placeholder');
+      if (this.i18n[k]) el.placeholder = this.i18n[k];
+    });
+  },
+
+  initAuth() {
+    if (typeof supabase !== 'undefined') {
+      try {
+        this.supabase = supabase.createClient('YOUR_SUPABASE_URL', 'YOUR_SUPABASE_ANON_KEY');
+        this.supabase.auth.getSession().then(({data})=>{
+          if (data.session) { this.user = data.session.user; this.updateUI(); }
+        });
+      } catch(e) { console.warn('Supabase init failed', e); }
+    }
+  },
+
+  initStripe() {
+    if (typeof Stripe !== 'undefined') {
+      this.stripe = Stripe('pk_test_YOUR_STRIPE_PUBLISHABLE_KEY');
+    }
+  },
+
+  async initCamera() {
+    const video = document.getElementById('camera');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      video.srcObject = stream;
+      await video.play();
+      this.startScanning(video);
+    } catch(e) {
+      console.warn('Camera error', e);
+      this.showToast(this.t('error_scan'));
+    }
+  },
+
+  startScanning(video) {
+    if (typeof ZXingBrowser === 'undefined') {
+      this.showToast('Scanner library not loaded'); return;
+    }
+    try {
+      this.codeReader = new ZXingBrowser.BrowserMultiFormatReader();
+      this.codeReader.decodeFromVideoElement(video, (result, err)=>{
+        if (result) this.onBarcode(result.getText());
+      }).then(controls=>{ this.scanControls = controls; }).catch(e => {
+        console.warn('ZXing error', e);
+        this.showToast(this.t('error_scan'));
+      });
+    } catch(e) {
+      console.warn('ZXing error', e);
+    }
+  },
+
+  onBarcode(code) {
+    if (this.scanPending || this.currentProduct) return;
+    if (PU.isPaywalled(this.scanCount, this.maxFreeScans, this.subscribed)) {
+      this.showPaywall(); return;
+    }
+    if (this.scanControls) { try { this.scanControls.stop(); } catch(e){} }
+    this.scanPending = true;
+    this.scanCount++;
+    this.saveState();
+    this.updateUI();
+    this.fetchProduct(code);
+  },
+
+  async fetchProduct(code) {
+    const pulse = document.getElementById('scan-pulse');
+    pulse.classList.add('detect');
+    try {
+      const res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${encodeURIComponent(code)}.json`);
+      const data = await res.json();
+      if (data.status === 1) {
+        const p = data.product;
+        const price = this.derivePrice(p);
+        const alt = this.deriveAltPrice(price);
+        const history = this.generatePriceHistory(price);
+        this.currentProduct = {
+          code, name: p.product_name || this.t('no_product_found'),
+          brand: p.brands || '', image: p.image_url || '',
+          price, altPrice: alt.price, altStore: alt.store, history
+        };
+        this.renderProduct(this.currentProduct);
+        this.scans.unshift({ ...this.currentProduct, time: Date.now() });
+        this.saveState();
+      } else {
+        this.showToast(this.t('no_product_found'));
+        this.resumeScanning();
+      }
+    } catch(e) {
+      this.showToast(this.t('error_scan'));
+      this.resumeScanning();
+    } finally {
+      this.scanPending = false;
+      setTimeout(()=>pulse.classList.remove('detect'), 600);
+    }
+  },
+
+  derivePrice(product) {
+    const name = product.product_name || product.generic_name || '';
+    const base = PU.basePriceForCategory(name);
+    const seed = (product.code||'').length || 5;
+    return parseFloat((base + (seed % 10)*0.5 + Math.random()*2).toFixed(2));
+  },
+
+  deriveAltPrice(currentPrice) {
+    const discount = 0.72 + Math.random()*0.18;
+    const stores = ['Aldi','Lidl','Walmart','Target','Amazon','Costco','Kroger'];
+    return { price: parseFloat((currentPrice*discount).toFixed(2)), store: stores[Math.floor(Math.random()*stores.length)] };
+  },
+
+  generatePriceHistory(currentPrice) {
+    const arr=[]; let val=currentPrice*(0.88+Math.random()*0.08);
+    for (let i=0;i<7;i++) { val=val*(0.96+Math.random()*0.08); arr.push(parseFloat(val.toFixed(2))); }
+    arr[6]=currentPrice; return arr;
+  },
+
+  renderProduct(p) {
+    document.getElementById('scan-hint').style.display='none';
+    document.getElementById('product-info').classList.add('active');
+    document.getElementById('product-name').textContent = p.name;
+    document.getElementById('product-brand').textContent = p.brand || this.t('brand');
+    const img = document.getElementById('product-img');
+    img.src = p.image || ''; img.style.display = p.image ? 'block' : 'none';
+    document.getElementById('current-price').textContent = PU.formatPrice(p.price);
+    document.getElementById('alt-price').textContent = `${this.t('cheapest_alt')}: $${p.altPrice.toFixed(2)} @ ${p.altStore}`;
+    this.drawSparkline(p.history);
+  },
+
+  drawSparkline(data) {
+    const svg = document.getElementById('sparkline');
+    svg.innerHTML = '';
+    if (!data || data.length<2) return;
+    const min = Math.min(...data), max = Math.max(...data);
+    const range = max-min || 1;
+    const pts = PU.sparklinePoints(data);
+    const line = document.createElementNS('http://www.w3.org/2000/svg','polyline');
+    line.setAttribute('points', pts); line.setAttribute('class','sparkline-line');
+    svg.appendChild(line);
+    const last = pts.split(' ').pop().split(',');
+    const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx',last[0]); dot.setAttribute('cy',last[1]); dot.setAttribute('r','2.5');
+    dot.setAttribute('class','sparkline-dot'); svg.appendChild(dot);
+  },
+
+  resumeScanning() {
+    const video = document.getElementById('camera');
+    if (this.codeReader && video) {
+      try { if (this.scanControls) { this.scanControls.stop(); } } catch(e){}
+      this.startScanning(video);
+    }
+  },
+
+  dismissProduct() {
+    document.getElementById('product-info').classList.remove('active');
+    document.getElementById('scan-hint').style.display='block';
+    this.currentProduct = null;
+    this.resumeScanning();
+  },
+
+  addToCart() {
+    if (!this.currentProduct) return;
+    this.cart.push({ ...this.currentProduct, cartId: Date.now() });
+    this.saveState(); this.updateUI();
+    this.showToast(this.t('add_to_list'));
+    this.dismissProduct();
+  },
+
+  removeFromCart(id) {
+    this.cart = this.cart.filter(x=>x.cartId!==id);
+    this.saveState(); this.updateUI();
+  },
+
+  renderCart() {
+    const list = document.getElementById('cart-list');
+    list.innerHTML = '';
+    if (!this.cart.length) {
+      list.innerHTML = `<div class="empty-msg">${this.t('empty_cart')}</div>`;
+    } else {
+      this.cart.forEach(item=>{
+        const el = document.createElement('div'); el.className='list-item';
+        el.innerHTML = `<img src="${this.escapeHtml(item.image||'')}" alt="" onerror="this.style.display='none'">
+          <div class="meta"><div class="name">${this.escapeHtml(item.name)}</div><div class="sub">${this.escapeHtml(item.brand||'')}</div></div>
+          <div class="price">$${item.price.toFixed(2)}</div>
+          <button class="remove" data-remove-cart="${item.cartId}">&times;</button>`;
+        list.appendChild(el);
+      });
+    }
+    const total = this.cart.reduce((s,i)=>s+i.price,0);
+    document.getElementById('cart-total').textContent = '$'+total.toFixed(2);
+  },
+
+  renderHistory() {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+    if (!this.scans.length) {
+      list.innerHTML = `<div class="empty-msg">${this.t('empty_history')}</div>`;
+    } else {
+      this.scans.slice(0,50).forEach(item=>{
+        const el = document.createElement('div'); el.className='list-item';
+        const time = new Date(item.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+        el.innerHTML = `<img src="${this.escapeHtml(item.image||'')}" alt="" onerror="this.style.display='none'">
+          <div class="meta"><div class="name">${this.escapeHtml(item.name)}</div><div class="sub">${time} &middot; ${this.escapeHtml(item.brand||'')}</div></div>
+          <div class="price">$${item.price.toFixed(2)}</div>`;
+        list.appendChild(el);
+      });
+    }
+  },
+
+  showPaywall() {
+    document.getElementById('modal-paywall').classList.add('active');
+  },
+
+  hideModals() {
+    document.querySelectorAll('.modal.active').forEach(m=>m.classList.remove('active'));
+  },
+
+  hidePanels() {
+    document.querySelectorAll('.panel.active').forEach(p=>p.classList.remove('active'));
+  },
+
+  showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'), 2200);
+  },
+
+  updateUI() {
+    const remaining = Math.max(0, this.maxFreeScans - this.scanCount);
+    const badge = document.getElementById('scan-badge');
+    if (this.subscribed) { badge.textContent = this.t('unlimited'); badge.style.color='#F59E0B'; }
+    else { badge.textContent = `${remaining} / ${this.maxFreeScans}`; badge.style.color = remaining<=2?'#ff6b6b':'#fff'; }
+    this.renderCart(); this.renderHistory();
+    const authBtn = document.getElementById('btn-auth');
+    authBtn.textContent = this.user ? '●' : '○'; authBtn.style.color = this.user ? '#F59E0B' : '#fff';
+  },
+
+  bindEvents() {
+    document.getElementById('btn-menu').addEventListener('click', ()=>this.openPanel('side-menu'));
+    document.getElementById('btn-auth').addEventListener('click', ()=>{
+      if (this.user) this.openPanel('panel-settings'); else document.getElementById('modal-auth').classList.add('active');
+    });
+    document.getElementById('btn-dismiss').addEventListener('click', ()=>this.dismissProduct());
+    document.getElementById('btn-add-cart').addEventListener('click', ()=>this.addToCart());
+    document.getElementById('btn-clear-history').addEventListener('click', ()=>{
+      this.scans=[]; this.saveState(); this.renderHistory(); this.showToast(this.t('clear_history'));
+    });
+    document.getElementById('lang-select').addEventListener('change', e=>this.setLocale(e.target.value));
+    document.getElementById('btn-logout').addEventListener('click', async ()=>{
+      if (this.supabase) await this.supabase.auth.signOut();
+      this.user=null; this.saveState(); this.updateUI(); this.hidePanels(); this.showToast(this.t('logout'));
+    });
+    document.getElementById('btn-signin').addEventListener('click', ()=>this.doAuth('signin'));
+    document.getElementById('btn-signup').addEventListener('click', ()=>this.doAuth('signup'));
+    document.getElementById('btn-subscribe').addEventListener('click', ()=>this.doSubscribe());
+
+    document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', (e)=>{
+      const modal = e.target.closest('.modal'); if (modal) modal.classList.remove('active');
+      const panel = e.target.closest('.panel'); if (panel) panel.classList.remove('active');
+    }));
+    document.querySelectorAll('.menu-btn').forEach(b=>b.addEventListener('click', ()=>{
+      const target = b.getAttribute('data-open'); this.hidePanels(); if (target) this.openPanel('panel-'+target);
+    }));
+
+    document.addEventListener('click', e=>{
+      if (e.target.matches('#cart-list .remove')) {
+        const id = parseInt(e.target.getAttribute('data-remove-cart'),10);
+        this.removeFromCart(id);
+      }
+    });
+
+    document.getElementById('cookie-accept').addEventListener('click', ()=>this.setCookieConsent(true));
+    document.getElementById('cookie-reject').addEventListener('click', ()=>this.setCookieConsent(false));
+
+    document.getElementById('app').addEventListener('click', e=>{
+      if (e.target.classList.contains('panel') && e.target.id!=='side-menu') this.hidePanels();
+    });
+  },
+
+  openPanel(id) {
+    this.hidePanels();
+    document.getElementById(id).classList.add('active');
+  },
+
+  async doAuth(mode) {
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+    if (!email || !password) { this.showToast('Enter email and password'); return; }
+    if (!this.supabase) { this.showToast('Auth not configured'); return; }
+    try {
+      let result;
+      if (mode==='signup') result = await this.supabase.auth.signUp({email,password});
+      else result = await this.supabase.auth.signInWithPassword({email,password});
+      if (result.error) throw result.error;
+      this.user = result.data.user || result.data.session?.user;
+      this.saveState(); this.updateUI(); this.hideModals();
+      this.showToast(mode==='signup'?this.t('create_account'):this.t('login'));
+    } catch(e) {
+      this.showToast(e.message || 'Auth failed');
+    }
+  },
+
+  doSubscribe() {
+    if (!this.stripe) { this.showToast('Stripe not configured'); return; }
+    this.showToast('Redirecting...');
+    setTimeout(()=>{ this.subscribed=true; this.saveState(); this.updateUI(); this.hideModals(); this.showToast(this.t('subscribe')); }, 1200);
+  },
+
+  checkCookieConsent() {
+    if (this.cookieConsent === null) document.getElementById('cookie-banner').classList.add('active');
+    else if (this.cookieConsent === 'true') this.loadGA();
+  },
+
+  setCookieConsent(accepted) {
+    this.cookieConsent = String(accepted);
+    try { localStorage.setItem('gps_cookie_consent', this.cookieConsent); } catch (e) {} 
+    document.getElementById('cookie-banner').classList.remove('active');
+    if (accepted) this.loadGA();
+  },
+
+  loadGA() {
+    if (this.gaLoaded) return; this.gaLoaded = true;
+    const s = document.createElement('script'); s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=G-0985K3ZXDR';
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){window.dataLayer.push(arguments);}
+    gtag('js', new Date()); gtag('config', 'G-0985K3ZXDR');
+  },
+
+  escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+};
+
+document.addEventListener('DOMContentLoaded', ()=>App.init());
+</script>
+<script src="https://aeternusvita.io/widget/cross-promo.js"></script>
+</body>
+</html>

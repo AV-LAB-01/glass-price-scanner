@@ -1,0 +1,23 @@
+{
+  "name": "Glass Price Scanner",
+  "short_name": "PriceScan",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#00D4AA",
+  "orientation": "portrait",
+  "scope": "./",
+  "description": "Meta Ray-Ban HUD app. Scan barcodes to compare prices instantly.",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glass Price Scanner — Phone Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#111;color:#fff;font-family:system-ui,-apple-system,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14px 10px 30px}
+h1{font-size:15px;color:#F59E0B;margin:4px 0 2px;text-align:center}
+.sub{font-size:11px;color:rgba(255,255,255,0.55);margin-bottom:12px;text-align:center;max-width:320px}
+
+/* The glasses HUD, same 600x600 logical canvas as index.html, scaled to fit the phone width */
+#hud-wrap{width:100%;max-width:340px;aspect-ratio:1/1;position:relative;border-radius:18px;overflow:hidden;border:2px solid rgba(0,212,170,0.35);box-shadow:0 0 0 6px #000,0 8px 24px rgba(0,0,0,0.6)}
+#hud{position:absolute;top:0;left:0;width:600px;height:600px;transform-origin:top left;background:#000;overflow:hidden}
+#hud-bg{position:absolute;inset:0;background:linear-gradient(160deg,#101418,#000 70%)}
+.hud-glass{position:absolute;background:rgba(0,0,0,0.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(0,212,170,0.25);border-radius:12px}
+#top-bar{top:8px;left:8px;right:8px;height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+#scan-badge{font-size:12px;opacity:0.9;background:rgba(0,0,0,0.4);padding:3px 8px;border-radius:20px}
+#reticle{position:absolute;top:50%;left:50%;width:220px;height:140px;transform:translate(-50%,-50%)}
+.reticle-corner{position:absolute;width:24px;height:24px;border-color:#F59E0B;border-style:solid}
+.reticle-corner.tl{top:0;left:0;border-width:3px 0 0 3px}
+.reticle-corner.tr{top:0;right:0;border-width:3px 3px 0 0}
+.reticle-corner.bl{bottom:0;left:0;border-width:0 0 3px 3px}
+.reticle-corner.br{bottom:0;right:0;border-width:0 3px 3px 0}
+#scan-pulse{position:absolute;top:50%;left:50%;width:220px;height:140px;transform:translate(-50%,-50%);border:2px solid rgba(0,212,170,0.0);border-radius:8px;transition:border-color .15s}
+#scan-pulse.detect{border-color:rgba(0,212,170,0.6)}
+#bottom-sheet{bottom:8px;left:8px;right:8px;min-height:90px;padding:12px}
+#scan-hint{text-align:center;font-size:14px;color:rgba(255,255,255,0.7);padding:10px}
+#product-info{display:none}
+#product-info.active{display:block}
+.product-header{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#product-icon{width:48px;height:48px;border-radius:8px;background:rgba(0,212,170,0.18);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0}
+#product-name{font-size:15px;font-weight:600}
+#product-brand{font-size:11px;color:rgba(255,255,255,0.6);margin-top:2px}
+.prices{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+#current-price{font-size:22px;font-weight:700;color:#F59E0B}
+#alt-price{font-size:11px;color:rgba(255,255,255,0.75);background:rgba(0,212,170,0.12);padding:2px 6px;border-radius:4px}
+#sparkline{width:100%;height:34px;margin-bottom:8px}
+.sparkline-line{fill:none;stroke:#F59E0B;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sparkline-dot{fill:#fff}
+.hud-actions{display:flex;gap:8px}
+.hud-actions button{flex:1;background:#F59E0B;color:#000;border:none;padding:8px 0;border-radius:8px;font-size:13px;font-weight:600}
+.hud-actions button.secondary{background:rgba(255,255,255,0.12);color:#fff}
+#toast{position:absolute;top:56px;left:50%;transform:translateX(-50%) translateY(-20px);background:rgba(0,0,0,0.85);padding:8px 16px;border-radius:20px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;border:1px solid rgba(0,212,170,0.25)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Simulated-input control panel below the HUD */
+#controls{width:100%;max-width:340px;margin-top:16px}
+.ctl-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:rgba(255,255,255,0.45);margin:12px 0 6px}
+.ctl-row{display:flex;gap:8px;flex-wrap:wrap}
+.ctl-row button{flex:1;min-width:120px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;padding:10px 8px;border-radius:10px;font-size:13px}
+.ctl-row button:active{background:rgba(0,212,170,0.25)}
+.ctl-row button.primary{background:#F59E0B;color:#000;border-color:#F59E0B;font-weight:700}
+#camera-note{font-size:11px;color:rgba(255,255,255,0.45);margin-top:6px;line-height:1.4}
+#cam-preview{width:100%;max-width:340px;margin-top:8px;border-radius:10px;display:none;background:#000}
+footer{margin-top:18px;font-size:11px;color:rgba(255,255,255,0.4);text-align:center}
+footer a{color:#00D4AA;text-decoration:none}
+</style>
+</head>
+<body>
+<h1>Glass Price Scanner — Phone Demo</h1>
+<p class="sub">No glasses hardware? This is the same 600×600 HUD the smart glasses render,
+scaled to fit your phone. Use the buttons below to simulate voice, gesture, temple-tap and
+barcode-scan inputs.</p>
+
+<div id="hud-wrap">
+  <div id="hud">
+    <div id="hud-bg"></div>
+    <video id="cam-video" autoplay playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none"></video>
+    <div id="scan-pulse"></div>
+    <div id="reticle">
+      <div class="reticle-corner tl"></div>
+      <div class="reticle-corner tr"></div>
+      <div class="reticle-corner bl"></div>
+      <div class="reticle-corner br"></div>
+    </div>
+    <div id="top-bar" class="hud-glass">
+      <span style="font-size:18px;color:#F59E0B" aria-hidden="true">&#9776;</span>
+      <span id="scan-badge" role="status" aria-label="Scans used">0 / 10</span>
+      <span style="font-size:18px" aria-hidden="true">&#128100;</span>
+    </div>
+    <div id="bottom-sheet" class="hud-glass">
+      <div id="scan-hint">Point camera at barcode</div>
+      <div id="product-info">
+        <div class="product-header">
+          <div id="product-icon">&#128230;</div>
+          <div>
+            <div id="product-name">Product</div>
+            <div id="product-brand">Brand</div>
+          </div>
+        </div>
+        <div class="prices">
+          <div id="current-price">$0.00</div>
+          <div id="alt-price">Cheaper elsewhere</div>
+        </div>
+        <svg id="sparkline" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label="7-day price history trend"></svg>
+        <div class="hud-actions">
+          <button id="btn-add-cart">Add to List</button>
+          <button id="btn-dismiss" class="secondary">Close</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<div id="controls">
+  <div class="ctl-label">Camera (optional)</div>
+  <div class="ctl-row">
+    <button id="btn-camera">Try real camera</button>
+  </div>
+  <div id="camera-note">Needs HTTPS or localhost to access the camera; on a plain LAN http://
+    address it will fall back to the simulated scan below automatically.</div>
+  <video id="cam-preview" autoplay playsinline muted></video>
+
+  <div class="ctl-label">Simulated barcode scan</div>
+  <div class="ctl-row">
+    <button id="btn-scan" class="primary">&#128247; Scan next sample item</button>
+  </div>
+
+  <div class="ctl-label">Simulated voice / gesture / temple-tap</div>
+  <div class="ctl-row">
+    <button id="btn-voice-add">&#127908; Voice: "add to list"</button>
+    <button id="btn-gesture-dismiss">&#9995; Gesture: swipe to close</button>
+    <button id="btn-temple-menu">&#128083; Temple tap: toggle badge</button>
+  </div>
+</div>
+
+<footer>Static demo &middot; served over plain http on your LAN &middot; <a href="index.html">Open full app</a></footer>
+
+<script src="price-utils.js"></script>
+<script>
+const PU = window.PriceUtils;
+
+const SAMPLE_PRODUCTS = [
+  { icon: '🍫', name: 'Dark Chocolate Bar 85%', brand: 'Lindt', price: 3.49, altPrice: 2.69, altStore: 'Aldi', history: [3.1,3.3,3.2,3.6,3.5,3.4,3.49] },
+  { icon: '☕', name: 'Ground Coffee 500g', brand: "Kirkland", price: 8.99, altPrice: 6.79, altStore: 'Costco', history: [9.2,9.0,8.7,8.8,9.1,9.0,8.99] },
+  { icon: '🧀', name: 'Aged Cheddar 200g', brand: 'Tesco Finest', price: 5.49, altPrice: 4.20, altStore: 'Lidl', history: [5.0,5.1,5.3,5.5,5.4,5.5,5.49] },
+  { icon: '💧', name: 'Spring Water 6-pack', brand: 'Evian', price: 4.29, altPrice: 2.99, altStore: 'Walmart', history: [4.0,4.1,4.0,4.2,4.3,4.2,4.29] }
+];
+
+const Demo = {
+  scanCount: 0,
+  maxFreeScans: 10,
+  sampleIdx: -1,
+  currentProduct: null,
+  badgeHighlighted: false,
+
+  init() {
+    this.fitHud();
+    window.addEventListener('resize', () => this.fitHud());
+    document.getElementById('btn-scan').addEventListener('click', () => this.simulateScan());
+    document.getElementById('btn-dismiss').addEventListener('click', () => this.dismissProduct());
+    document.getElementById('btn-add-cart').addEventListener('click', () => this.addToList());
+    document.getElementById('btn-voice-add').addEventListener('click', () => this.voiceAdd());
+    document.getElementById('btn-gesture-dismiss').addEventListener('click', () => this.dismissProduct());
+    document.getElementById('btn-temple-menu').addEventListener('click', () => this.toggleBadgeColor());
+    document.getElementById('btn-camera').addEventListener('click', () => this.tryCamera());
+    this.updateBadge();
+  },
+
+  // Scales the fixed 600x600 HUD canvas to the available wrapper width.
+  fitHud() {
+    const wrap = document.getElementById('hud-wrap');
+    const hud = document.getElementById('hud');
+    const scale = wrap.clientWidth / 600;
+    hud.style.transform = `scale(${scale})`;
+  },
+
+  simulateScan() {
+    if (this.scanCount >= this.maxFreeScans) {
+      this.showToast('Free limit reached (demo of paywall trigger)');
+      return;
+    }
+    const pulse = document.getElementById('scan-pulse');
+    pulse.classList.add('detect');
+    setTimeout(() => pulse.classList.remove('detect'), 500);
+
+    this.sampleIdx = (this.sampleIdx + 1) % SAMPLE_PRODUCTS.length;
+    const p = SAMPLE_PRODUCTS[this.sampleIdx];
+    this.currentProduct = p;
+    this.scanCount++;
+    this.updateBadge();
+    this.renderProduct(p);
+  },
+
+  renderProduct(p) {
+    document.getElementById('scan-hint').style.display = 'none';
+    document.getElementById('product-info').classList.add('active');
+    document.getElementById('product-icon').textContent = p.icon;
+    document.getElementById('product-name').textContent = p.name;
+    document.getElementById('product-brand').textContent = p.brand;
+    document.getElementById('current-price').textContent = PU.formatPrice(p.price);
+    document.getElementById('alt-price').textContent = `Cheapest: $${p.altPrice.toFixed(2)} @ ${p.altStore}`;
+    this.drawSparkline(p.history);
+  },
+
+  drawSparkline(data) {
+    const svg = document.getElementById('sparkline');
+    svg.innerHTML = '';
+    const pts = PU.sparklinePoints(data);
+    if (!pts) return;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    line.setAttribute('points', pts);
+    line.setAttribute('class', 'sparkline-line');
+    svg.appendChild(line);
+    const last = pts.split(' ').pop().split(',');
+    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    dot.setAttribute('cx', last[0]); dot.setAttribute('cy', last[1]); dot.setAttribute('r', '2.5');
+    dot.setAttribute('class', 'sparkline-dot');
+    svg.appendChild(dot);
+  },
+
+  dismissProduct() {
+    document.getElementById('product-info').classList.remove('active');
+    document.getElementById('scan-hint').style.display = 'block';
+    this.currentProduct = null;
+  },
+
+  addToList() {
+    if (!this.currentProduct) return;
+    this.showToast('Added "' + this.currentProduct.name + '" to list');
+    this.dismissProduct();
+  },
+
+  voiceAdd() {
+    if (!this.currentProduct) { this.showToast('Nothing scanned yet — try "Scan next sample item" first'); return; }
+    this.showToast('Voice command recognized: add to list');
+    this.addToList();
+  },
+
+  toggleBadgeColor() {
+    const badge = document.getElementById('scan-badge');
+    this.badgeHighlighted = !this.badgeHighlighted;
+    badge.style.color = this.badgeHighlighted ? '#F59E0B' : '#fff';
+    this.showToast('Temple tap: badge toggled');
+  },
+
+  updateBadge() {
+    const remaining = Math.max(0, this.maxFreeScans - this.scanCount);
+    document.getElementById('scan-badge').textContent = `${remaining} / ${this.maxFreeScans}`;
+  },
+
+  showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2000);
+  },
+
+  async tryCamera() {
+    const note = document.getElementById('camera-note');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      note.textContent = 'Camera API unavailable on this connection (needs HTTPS or localhost). Use the simulated scan button above.';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const preview = document.getElementById('cam-preview');
+      preview.srcObject = stream;
+      preview.style.display = 'block';
+      note.textContent = 'Live camera preview — this demo does not run barcode decoding here, use "Scan next sample item" to see the HUD react.';
+    } catch (e) {
+      note.textContent = 'Camera access failed or was denied (' + (e && e.message ? e.message : 'unknown error') + '). Falling back to the simulated scan button above.';
+    }
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => Demo.init());
+</script>
+</body>
+</html>
