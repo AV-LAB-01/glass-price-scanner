@@ -1,0 +1,47 @@
+{
+ "HERO": "a price tag glyph with a small up or down arrow",
+ "items": [
+  {
+   "id": "ui-price-tag",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "The price tag glyph, good deal state. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Price Check P0 build, ui set."
+  },
+  {
+   "id": "ui-scan-bracket",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Scanning bracket around a box outline. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Price Check P0 build, ui set."
+  },
+  {
+   "id": "ui-compare",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Comparison card with three generic shop rows. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Price Check P0 build, ui set."
+  },
+  {
+   "id": "ui-list",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Shopping list glyph with ticks. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Price Check P0 build, ui set."
+  },
+  {
+   "id": "store-lifestyle",
+   "group": "store",
+   "w": 768,
+   "h": 1344,
+   "prompt": "Shopper in a bright supermarket aisle wearing glasses. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Full-bleed composition, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 768×1344. For the Price Check P0 build, store set."
+  },
+  {
+   "id": "environment-aisle",
+   "group": "environment",
+   "w": 1344,
+   "h": 768,
+   "prompt": "Aisle view with plain unbranded packaging. Glanceable amber-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous amber line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Full-bleed composition, palette panel #0F172A, text #FFFFFF, amber #F59E0B, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1344×768. For the Price Check P0 build, environment set."
+  }
+ ]
+}

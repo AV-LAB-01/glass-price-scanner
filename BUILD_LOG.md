@@ -8,3 +8,7 @@
 - Added static-server path containment to prevent access outside dist.
 - Added 10 regression tests (15 total); final npm test and npm run build passed. All six eligible JS/MJS files passed node --check; inline scripts compiled; both built pages and every static local src/href target checked.
 - Demo verification uses Node VM with a DOM stub, not a rendered phone/browser or glasses device. No network requests or service integrations tested. Existing retailer prices/history are simulated; auth/payments remain placeholders.
+
+## 2026-11-02 — re-verify (claude, light pass)
+- Verified: `npm test` (node --test) -> 15/15 pass. Nothing failing; no code changes.
+- Committed hub-generated AGENTS.md / AUTOPILOT-HANDOFF.md / source-of-truth.htm / style-sheets/ that were untracked. Not pushed.
