@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Glass Price Scanner",
+  "description": "Meta Ray-Ban HUD app. Scan product barcodes to compare prices instantly. Save history, build shopping lists, and find the cheapest alternatives.",
+  "appearance": {
+    "theme_color": "#F59E0B",
+    "icon": {
+      "src": "icon-192.png",
+      "type": "monochrome"
+    }
+  }
+}
